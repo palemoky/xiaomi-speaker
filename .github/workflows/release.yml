@@ -50,7 +50,7 @@ jobs:
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' && !contains(github.ref, 'alpha') && !contains(github.ref, 'beta') && !contains(github.ref, 'rc') }}
 
       - name: Build and push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64
