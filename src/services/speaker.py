@@ -97,6 +97,19 @@ class CredentialStore:
         self._write(data)
         logger.info("Credential store updated with the passToken returned by Xiaomi")
 
+    def replace(self, user_id: str, pass_token: str) -> None:
+        """Store credentials from an interactive login, overriding the environment.
+
+        The current environment fingerprint is kept as the seed, so an older
+        MI_PASS_TOKEN still present in the environment does not overwrite them.
+        """
+        data = self._read()
+        data.update(userId=str(user_id), passToken=pass_token)
+        seed = self._seed()
+        if seed:
+            data["seed"] = seed
+        self._write(data)
+
 
 class PassTokenAccount(MiAccount):
     """MiAccount that always logs in from the stored passToken.
@@ -132,7 +145,14 @@ class PassTokenAccount(MiAccount):
             logger.warning("Skipping Xiaomi login: the last attempt failed moments ago")
             return False
 
-        self.token = {**(self.token or {}), **self.credentials.load()}
+        stored = self.credentials.load()
+        if not stored.get("passToken") and not (self.username and self.password):
+            # Nothing to log in with yet. Do not start the cooldown, so a QR
+            # login takes effect on the next attempt.
+            logger.error("Not logged in to Xiaomi; run: python -m src.qr_login")
+            return False
+
+        self.token = {**(self.token or {}), **stored}
         # Start from a clean cookie jar, as a fresh process would. Cookies left by
         # an earlier login make Xiaomi answer without a passToken, which the
         # library cannot handle.
