@@ -16,17 +16,5 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # Cloudflare Tunnel
-  tunnel:
-    image: cloudflare/cloudflared:latest
-    container_name: cloudflared-tunnel
-    restart: unless-stopped
-    network_mode: host
-    env_file: .env
-    command: tunnel --no-autoupdate run
-    depends_on:
-      speaker:
-        condition: service_healthy
-
 volumes:
   speaker_data:

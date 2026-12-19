@@ -77,10 +77,9 @@ def create_app() -> FastAPI:
         """Health check endpoint.
 
         Always answers 200 while the process is up: it backs the container
-        health check, and the tunnel in docker-compose.yml waits on that, so a
-        Xiaomi login problem must not keep the tunnel from starting. The login
-        state is reported in the body instead ("degraded" once a login failed)
-        for monitors that can match on it.
+        health check, and a Xiaomi login problem must not get the container
+        marked unhealthy. The login state is reported in the body instead
+        ("degraded" once a login failed) for monitors that can match on it.
         """
         from src.api.webhooks import notification
 

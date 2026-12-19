@@ -439,7 +439,7 @@ class TestFailureIsReported:
         }
 
     def test_health_reports_degraded_but_stays_200_when_login_failed(self, client, notification):
-        """The container health check must keep passing: the tunnel depends on it."""
+        """The container health check must keep passing while the process is up."""
         notification.speaker.status.return_value = {"xiaomi_login": "failed", "last_login_ok": None}
 
         response = client.get("/health")
