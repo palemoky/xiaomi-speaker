@@ -32,7 +32,7 @@ The Voice of Your Code. <br/>你的代码，掷地有声！
 
 ```mermaid
 graph TD
-    A[External Trigger] -->|Webhook/API| B[Cloudflare Tunnel]
+    A[External Trigger] -->|Webhook/API| B[Tailscale Funnel / Cloudflare Tunnel]
     B -->|HTTPS| C[FastAPI Server :2010]
     C -->|Generate| D[Piper TTS]
     D -->|Save| E[Audio Cache]
@@ -61,7 +61,7 @@ graph TD
 - Docker 和 Docker Compose
 - 小米音箱
 - 小米账号
-- Cloudflare 账号（可选，用于公网访问）
+- Tailscale 或 Cloudflare 账号（可选，用于公网访问）
 
 ### 1. 配置环境变量
 
@@ -96,8 +96,6 @@ docker-compose up -d
 curl -X POST http://localhost:2010/webhook/custom \
   -H "Content-Type: application/json" \
   -H "Speaker-API-Secret: your_api_secret" \
-  -H "CF-Access-Client-Id: your_cf_client_id" \
-  -H "CF-Access-Client-Secret: your_cf_client_secret" \
   -d '{"message": "测试通知"}'
 ```
 
@@ -130,8 +128,6 @@ if [ $? -eq 0 ]; then
   curl -X POST http://localhost:2010/webhook/custom \
     -H "Content-Type: application/json" \
     -H "Speaker-API-Secret: your_api_secret" \
-    -H "CF-Access-Client-Id: your_cf_client_id" \
-    -H "CF-Access-Client-Secret: your_cf_client_secret" \
     -d '{"message": "备份任务完成"}'
 fi
 ```
@@ -145,7 +141,6 @@ def send_alert(message):
     requests.post(
         "http://localhost:2010/webhook/custom",
         headers={"Speaker-API-Secret": "your_api_secret"},
-        params={"cf_client_id": "your_cf_client_id", "cf_client_secret": "your_cf_client_secret"},
         json={"message": message}
     )
 
@@ -158,18 +153,73 @@ if cpu_usage > 90:
 
 ```bash
 # 添加到 crontab
-0 9 * * * curl -X POST http://localhost:2010/webhook/custom -H "Content-Type: application/json" -H "Speaker-API-Secret: your_api_secret" -H "CF-Access-Client-Id: your_cf_client_id" -H "CF-Access-Client-Secret: your_cf_client_secret" -d '{"message": "早上好,开始新的一天"}'
+0 9 * * * curl -X POST http://localhost:2010/webhook/custom -H "Content-Type: application/json" -H "Speaker-API-Secret: your_api_secret" -d '{"message": "早上好,开始新的一天"}'
 ```
 
 ### 场景四:GitHub Actions 集成
 
 使用官方 [xiaomi-speaker-action](https://github.com/palemoky/xiaomi-speaker-action) 可以更方便地在 GitHub Actions 中发送通知。
 
-## 🌐 Cloudflare Tunnel 配置(可选)
+## 🌐 公网访问（可选）
 
-如果需要从公网访问服务(例如接收 GitHub webhook),可以使用 Cloudflare Tunnel。
+如果需要从公网访问服务（例如在 GitHub Actions 里发送通知），有两种方式：
 
-### 方式一：使用 Docker Compose（推荐）
+|            | Tailscale Funnel                   | Cloudflare Tunnel                            |
+| ---------- | ---------------------------------- | -------------------------------------------- |
+| 需要域名   | 否，使用 `ts.net` 子域名           | 是                                           |
+| 配置       | 宿主机上一条命令                   | Zero Trust 后台 + compose 里的 `tunnel` 容器 |
+| 未授权请求 | 会到达服务，只靠 `API_SECRET` 拦截 | 配合 Cloudflare Access 可以在边缘拦截        |
+
+> ⚠️ **无论哪种方式都请设置 `API_SECRET`**。未配置时服务会跳过鉴权；使用 Funnel 时地址对整个公网开放，任何知道地址的人都能让音箱播报。
+
+### 方式一：Tailscale Funnel（最简单）
+
+[Tailscale Funnel](https://tailscale.com/kb/1223/funnel) 会给这台机器分配一个固定的 HTTPS 地址，不需要自己的域名，也不需要配置 DNS 或反向代理。
+
+1. **在运行服务的机器上安装并登录 Tailscale**
+
+   ```bash
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up
+   ```
+
+2. **开启 Funnel，把公网的 443 端口转发到本机的 2010 端口**
+
+   ```bash
+   sudo tailscale funnel --bg 2010
+   ```
+
+   第一次运行时如果 tailnet 还没有启用 HTTPS 证书或 Funnel，命令会给出一个链接，在浏览器里确认即可。`--bg` 让配置在后台持续生效，重启后也会自动恢复。
+
+3. **查看公网地址并测试**
+
+   ```bash
+   tailscale funnel status
+   # https://<机器名>.<tailnet 名>.ts.net (Funnel on)
+
+   curl -X POST https://<机器名>.<tailnet 名>.ts.net/webhook/custom \
+     -H "Content-Type: application/json" \
+     -H "Speaker-API-Secret: your_api_secret" \
+     -d '{"message": "公网测试通知"}'
+   ```
+
+把这个 `https://<机器名>.<tailnet 名>.ts.net` 地址填到 [xiaomi-speaker-action](https://github.com/palemoky/xiaomi-speaker-action) 的 `webhook_url` 即可。
+
+关闭公网访问：
+
+```bash
+sudo tailscale funnel --https=443 off
+```
+
+使用这种方式时不需要 `tunnel` 容器，只启动 speaker 即可：
+
+```bash
+docker compose up -d speaker
+```
+
+### 方式二：Cloudflare Tunnel（更安全）
+
+适合已有域名、希望在请求到达家里之前就完成鉴权的场景。
 
 1. **获取 Tunnel Token**
    - 登录 [Cloudflare Zero Trust Dashboard](https://one.dash.cloudflare.com/)
@@ -182,7 +232,7 @@ if cpu_usage > 90:
 2. **配置 Public Routes**
    - 在 Tunnel 配置页面的 "Published application routes" 标签
    - 添加一个 Hostname（例如 `speaker.yourdomain.com`）
-   - **Service** 选择 `HTTP`，URL 填 `xiaomi-speaker:2010` (注意这里用容器名)
+   - **Service** 选择 `HTTP`，URL 填 `localhost:2010`（`docker-compose.yml` 里两个容器都使用宿主机网络）
 
 3. **更新 .env 文件**
    在 `.env` 文件中添加 Token：
@@ -192,15 +242,14 @@ if cpu_usage > 90:
    ```
 
 4. **启动服务**
+
    ```bash
-   docker-compose up -d
+   docker compose up -d
    ```
 
-### 方式二：手动安装（CLI）
+5. **（推荐）用 Cloudflare Access 保护这个 Hostname**
 
-如果你不想在 Docker 中运行 Tunnel，也可以在宿主机直接安装：
-
-详见 [Cloudflare Tunnel 详细设置](docs/cloudflare-tunnel-setup.md)。
+   在 Zero Trust Dashboard 的 **Access** 里为它创建应用和 Service Token，调用时带上 `CF-Access-Client-Id` 和 `CF-Access-Client-Secret` 请求头（[xiaomi-speaker-action](https://github.com/palemoky/xiaomi-speaker-action) 对应 `cf_client_id` 和 `cf_client_secret` 两个输入）。
 
 ## 🔗 相关项目
 
