@@ -92,7 +92,8 @@ async def wait_for_scan(session: ClientSession, poll_url: str, timeout: float) -
 
 def print_qr(login_url: str) -> None:
     """Draw the login URL as a QR code in the terminal."""
-    code = qrcode.QRCode(border=2, error_correction=qrcode.constants.ERROR_CORRECT_L)
+    # A one-module quiet zone keeps the code as small as a terminal allows.
+    code = qrcode.QRCode(border=1, error_correction=qrcode.constants.ERROR_CORRECT_L)
     code.add_data(login_url)
     code.make(fit=True)
     code.print_ascii(invert=True)
@@ -117,9 +118,17 @@ async def main() -> int:
     return 0
 
 
-if __name__ == "__main__":
+def run() -> int:
+    """Entry point: turn expected failures into a short message and an exit code."""
     try:
-        sys.exit(asyncio.run(main()))
+        return asyncio.run(main())
+    except KeyboardInterrupt:
+        print("\nCancelled. Stored credentials were not changed.", file=sys.stderr)
+        return 130
     except RuntimeError as e:
         print(f"QR login failed: {e}", file=sys.stderr)
-        sys.exit(1)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(run())
