@@ -105,7 +105,16 @@ curl -X POST http://localhost:2010/webhook/custom \
 
 ### 5. 登录问题排查
 
-如果遇到 `KeyError: 'userId' Login failed` 登录错误，请参照 https://github.com/Yonsm/MiService/issues/57#issuecomment-2869640864 获取 `userId` 和 `passToken` 并更新到 `.env` 文件中，配置后重启服务即可。`passToken` 长期有效，过期后重新获取即可。
+如果遇到 `KeyError: 'userId' Login failed` 登录错误，请参照 https://github.com/Yonsm/MiService/issues/57#issuecomment-2869640864 获取 `userId` 和 `passToken` 并更新到 `.env` 文件中，配置后重启服务即可。
+
+登录状态的维持方式：
+
+- **凭证单独保存**：`userId`、`passToken` 和 `deviceId` 保存在 `MI_TOKEN_PATH` 同目录下的 `.mi.token.credentials`。短期的 `serviceToken` 过期后，服务会用保存的 `passToken` 自动重新登录，不需要重启。请确保 `/app/data` 挂载了持久化卷。
+- **`.env` 只负责初始值**：只有当 `MI_USER_ID` / `MI_PASS_TOKEN` 的值发生变化时才会覆盖已保存的凭证，所以更换 `passToken` 时改 `.env` 并重启即可。
+- **定时保活**：启动时以及之后每隔 `MI_KEEPALIVE_INTERVAL` 秒（默认 6 小时，设为 `0` 关闭）检查一次登录，失效能及时发现。
+- **失败可见**：登录失败时 `/webhook/custom` 返回 `503`，`/health` 的返回内容里 `status` 变为 `degraded`、`xiaomi_login` 变为 `failed`（HTTP 状态码仍是 `200`，以免影响依赖容器健康状态的 tunnel）。可以用 Uptime Kuma 等工具对 `"xiaomi_login":"ok"` 做关键字监控。
+
+`passToken` 属于账号会话凭证，在小米账号页面退出登录、修改密码或触发风控时会失效，此时需要重新获取。获取时建议用无痕窗口登录，复制后直接关闭窗口，不要点击退出登录。
 
 ## 🎯 使用场景
 

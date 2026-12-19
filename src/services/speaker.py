@@ -1,10 +1,14 @@
 """MiService integration for Xiaomi speaker control."""
 
+import hashlib
 import json
 import logging
-import random
+import secrets
 import string
+import time
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from aiohttp import ClientSession
 from miservice import MiAccount, MiNAService
@@ -12,6 +16,158 @@ from miservice import MiAccount, MiNAService
 from src.config import settings
 
 logger = logging.getLogger(__name__)
+
+# After a failed login, further attempts within this window fail fast. A burst of
+# notifications must not turn into a burst of logins, which invites risk control.
+LOGIN_RETRY_COOLDOWN = 300.0
+# A login confirmed more recently than this is trusted without asking Xiaomi again.
+READY_MAX_AGE = 300.0
+
+
+class CredentialStore:
+    """Keeps the long-lived login credentials outside miservice's token file.
+
+    miservice deletes its token file whenever a login fails, and with it the
+    passToken and the deviceId. This store survives that, so a re-login can
+    start from the passToken again and keeps presenting the same deviceId.
+
+    MI_USER_ID / MI_PASS_TOKEN from the environment only seed the store: they
+    are applied when they change, so a passToken refreshed by Xiaomi is not
+    overwritten by the older value from the environment on every start.
+    """
+
+    def __init__(self, path: Path, user_id: str = "", pass_token: str = "") -> None:
+        self.path = path
+        self.user_id = user_id
+        self.pass_token = pass_token
+
+    def _seed(self) -> str:
+        """Fingerprint of the configured credentials, to notice when they change."""
+        if not (self.user_id and self.pass_token):
+            return ""
+        return hashlib.sha256(f"{self.user_id}:{self.pass_token}".encode()).hexdigest()
+
+    def _read(self) -> dict[str, str]:
+        if not self.path.is_file():
+            return {}
+        try:
+            data = json.loads(self.path.read_text())
+        except (json.JSONDecodeError, OSError) as e:
+            logger.warning(f"Failed to read credential store {self.path}: {e}")
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _write(self, data: dict[str, str]) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(data, indent=2))
+            self.path.chmod(0o600)
+        except OSError as e:
+            logger.error(f"Failed to write credential store {self.path}: {e}")
+
+    def load(self) -> dict[str, str]:
+        """Return deviceId plus, when known, userId and passToken."""
+        data = self._read()
+        changed = False
+
+        if not data.get("deviceId"):
+            alphabet = string.ascii_uppercase + string.digits
+            data["deviceId"] = "".join(secrets.choice(alphabet) for _ in range(16))
+            changed = True
+
+        seed = self._seed()
+        if seed and data.get("seed") != seed:
+            data.update(userId=self.user_id, passToken=self.pass_token, seed=seed)
+            changed = True
+            logger.info("Credential store seeded from MI_USER_ID and MI_PASS_TOKEN")
+
+        if changed:
+            self._write(data)
+        return {k: data[k] for k in ("deviceId", "userId", "passToken") if data.get(k)}
+
+    def remember(self, token: dict[str, Any]) -> None:
+        """Keep the userId/passToken Xiaomi returned from a successful login."""
+        user_id, pass_token = token.get("userId"), token.get("passToken")
+        if not (user_id and pass_token):
+            return
+        data = self._read()
+        if data.get("userId") == str(user_id) and data.get("passToken") == pass_token:
+            return
+        data.update(userId=str(user_id), passToken=pass_token)
+        self._write(data)
+        logger.info("Credential store updated with the passToken returned by Xiaomi")
+
+
+class PassTokenAccount(MiAccount):
+    """MiAccount that always logs in from the stored passToken.
+
+    Stock MiAccount resets its whole token when a serviceToken expires, which
+    throws the passToken away and leaves only the password login. Xiaomi now
+    answers that with a verification challenge, so the account stays logged out
+    until the process restarts. Re-applying the stored credentials before every
+    login keeps the passToken route available.
+
+    While a passToken is stored the password login is never attempted.
+    """
+
+    token: dict[str, Any] | None
+
+    def __init__(
+        self,
+        session: ClientSession,
+        username: str,
+        password: str,
+        token_store: str,
+        credentials: CredentialStore,
+    ) -> None:
+        super().__init__(session, username, password, token_store)
+        self.credentials = credentials
+        self._last_failure: float | None = None
+
+    async def login(self, sid: str) -> bool:
+        if (
+            self._last_failure is not None
+            and time.monotonic() - self._last_failure < LOGIN_RETRY_COOLDOWN
+        ):
+            logger.warning("Skipping Xiaomi login: the last attempt failed moments ago")
+            return False
+
+        self.token = {**(self.token or {}), **self.credentials.load()}
+        # Start from a clean cookie jar, as a fresh process would. Cookies left by
+        # an earlier login make Xiaomi answer without a passToken, which the
+        # library cannot handle.
+        cookie_jar = getattr(self.session, "cookie_jar", None)
+        if cookie_jar is not None:
+            cookie_jar.clear()
+        ok = bool(await super().login(sid))
+        if ok and self.token:
+            self._last_failure = None
+            self.credentials.remember(self.token)
+        else:
+            self._last_failure = time.monotonic()
+        return ok
+
+    async def _serviceLogin(self, uri: str, data: Any = None) -> Any:
+        if uri.startswith("serviceLoginAuth2") and (self.token or {}).get("passToken"):
+            # Xiaomi rejected the passToken and the library is about to try the
+            # password. That login cannot complete (it asks for verification)
+            # and repeated attempts put the account under risk control.
+            raise RuntimeError("Xiaomi rejected the passToken; refresh MI_PASS_TOKEN")
+
+        resp = await super()._serviceLogin(uri, data)
+        # A successful answer may omit the passToken when Xiaomi considers the
+        # one we sent still current; the library reads it unconditionally.
+        if (
+            isinstance(resp, dict)
+            and resp.get("code") == 0
+            and resp.get("ssecurity")
+            and resp.get("location")
+            and "passToken" not in resp
+            and self.token
+            and self.token.get("passToken")
+        ):
+            resp["passToken"] = self.token["passToken"]
+        return resp
 
 
 class SpeakerService:
@@ -28,34 +184,24 @@ class SpeakerService:
         self.service: MiNAService | None = None
         self.session: ClientSession | None = None
 
-    @staticmethod
-    def _write_token_cache(token_path: Path) -> None:
-        """Write userId and passToken from env to the token cache file.
+        # Login state: None until the first attempt, then True/False.
+        self.login_ok: bool | None = None
+        self.last_login_ok_at: float | None = None
 
-        Merges with existing token data to preserve any service-specific tokens.
-        This enables passToken-based cookie auth, bypassing broken password login.
-        """
-        # Load existing token data if present
-        token: dict = {}
-        if token_path.is_file():
-            try:
-                token = json.loads(token_path.read_text())
-            except (json.JSONDecodeError, OSError):
-                logger.warning(f"Failed to read existing token file: {token_path}")
+    def _record_login(self, ok: bool) -> None:
+        self.login_ok = ok
+        if ok:
+            self.last_login_ok_at = time.time()
 
-        # Generate a random deviceId if not already present
-        if "deviceId" not in token:
-            token["deviceId"] = "".join(random.choices(string.ascii_letters + string.digits, k=16)).upper()
-
-        # Write userId and passToken from env vars
-        token["userId"] = settings.mi_user_id
-        token["passToken"] = settings.mi_pass_token
-
-        try:
-            token_path.write_text(json.dumps(token, indent=2))
-            logger.info("Token cache updated from MI_USER_ID and MI_PASS_TOKEN")
-        except OSError as e:
-            logger.error(f"Failed to write token cache file: {e}")
+    def status(self) -> dict[str, str | None]:
+        """Login state for the health endpoint."""
+        state = {None: "unknown", True: "ok", False: "failed"}[self.login_ok]
+        last_ok = (
+            datetime.fromtimestamp(self.last_login_ok_at, UTC).isoformat(timespec="seconds")
+            if self.last_login_ok_at
+            else None
+        )
+        return {"xiaomi_login": state, "last_login_ok": last_ok}
 
     async def connect(self) -> None:
         """Connect to Xiaomi account and initialize MiNA service."""
@@ -70,25 +216,26 @@ class SpeakerService:
             token_path.parent.mkdir(parents=True, exist_ok=True)
             logger.info(f"Using token file: {token_path}")
 
-            # If MI_USER_ID and MI_PASS_TOKEN are configured, write them to the token cache
-            # file so MiAccount can use passToken-based cookie auth (bypasses broken password login)
-            if settings.mi_user_id and settings.mi_pass_token:
-                self._write_token_cache(token_path)
-
-            self.account = MiAccount(
+            credentials = CredentialStore(
+                token_path.with_name(f"{token_path.name}.credentials"),
+                user_id=settings.mi_user_id,
+                pass_token=settings.mi_pass_token,
+            )
+            account = PassTokenAccount(
                 session=self.session,
                 username=settings.mi_user,
                 password=settings.mi_pass,
                 token_store=str(token_path),  # Enable token persistence
+                credentials=credentials,
             )
-            self.service = MiNAService(self.account)
+            service = MiNAService(account)
 
             # Get device list to find the correct UUID
             try:
-                devices = await self.service.device_list()
+                devices = await service.device_list()
                 logger.info(f"Found {len(devices)} devices attached to account")
 
-                target_did = self.device_id
+                target_did = str(settings.mi_did)
 
                 # Build lookup dictionaries for O(1) access
                 devices_by_uuid = {}
@@ -149,16 +296,58 @@ class SpeakerService:
                 logger.error(f"Failed to get device list or find device: {e}")
                 raise
 
+            # Only a fully resolved connection is kept, so a failed attempt is
+            # retried from scratch instead of leaving a half-initialised service.
+            self.account = account
+            self.service = service
+            self._record_login(True)
+
         except Exception as e:
+            self._record_login(False)
             logger.error(f"Failed to connect to Xiaomi account: {e}")
-            logger.error("Please check MI_USER, MI_PASS, and MI_DID environment variables")
+            logger.error(
+                "Please check MI_USER_ID, MI_PASS_TOKEN (or MI_USER, MI_PASS) and MI_DID "
+                "environment variables"
+            )
             raise
+
+    async def check_login(self) -> bool:
+        """Ask Xiaomi for the device list to confirm (and refresh) the login.
+
+        Never raises: the result is recorded and returned.
+        """
+        try:
+            if not self.service:
+                await self.connect()
+            else:
+                await self.service.device_list()
+                self._record_login(True)
+        except Exception as e:
+            self._record_login(False)
+            logger.error(f"Xiaomi login check failed: {e}")
+            return False
+        return True
+
+    async def ensure_ready(self, max_age: float = READY_MAX_AGE) -> bool:
+        """Return True when the login is known to work, checking it if stale."""
+        if (
+            self.login_ok
+            and self.last_login_ok_at is not None
+            and time.time() - self.last_login_ok_at < max_age
+        ):
+            return True
+        return await self.check_login()
 
     async def close(self) -> None:
         """Close the aiohttp session."""
         if self.session:
             await self.session.close()
             self.session = None
+
+    def _note_playback_error(self, error: Exception) -> None:
+        """Mark the login as failed when a playback call died on authentication."""
+        if "login failed" in str(error).lower():
+            self._record_login(False)
 
     async def play_audio_url(self, audio_url: str) -> bool:
         """Play audio from URL on the speaker."""
@@ -187,6 +376,7 @@ class SpeakerService:
             return True
 
         except Exception as e:
+            self._note_playback_error(e)
             logger.error(f"Failed to play audio: {e}", exc_info=True)
             return False
 
@@ -203,6 +393,7 @@ class SpeakerService:
             logger.info(f"TTS playback initiated: {result}")
             return True
         except Exception as e:
+            self._note_playback_error(e)
             logger.error(f"Failed to play TTS: {e}")
             return False
 
