@@ -164,11 +164,11 @@ if cpu_usage > 90:
 
 如果需要从公网访问服务（例如在 GitHub Actions 里发送通知），有两种方式：
 
-| | Tailscale Funnel | Cloudflare Tunnel |
-| --- | --- | --- |
-| 需要域名 | 否，使用 `ts.net` 子域名 | 是 |
-| 配置 | 宿主机上一条命令 | Zero Trust 后台 + compose 里的 `tunnel` 容器 |
-| 未授权请求 | 会到达服务，只靠 `API_SECRET` 拦截 | 配合 Cloudflare Access 可以在边缘拦截 |
+|            | Tailscale Funnel                   | Cloudflare Tunnel                            |
+| ---------- | ---------------------------------- | -------------------------------------------- |
+| 需要域名   | 否，使用 `ts.net` 子域名           | 是                                           |
+| 配置       | 宿主机上一条命令                   | Zero Trust 后台 + compose 里的 `tunnel` 容器 |
+| 未授权请求 | 会到达服务，只靠 `API_SECRET` 拦截 | 配合 Cloudflare Access 可以在边缘拦截        |
 
 > ⚠️ **无论哪种方式都请设置 `API_SECRET`**。未配置时服务会跳过鉴权；使用 Funnel 时地址对整个公网开放，任何知道地址的人都能让音箱播报。
 
