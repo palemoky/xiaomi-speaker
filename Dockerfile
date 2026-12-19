@@ -3,7 +3,7 @@
 # ==========================================
 # Stage 1: Builder (构建依赖环境)
 # ==========================================
-FROM python:3.13-slim-bookworm AS builder
+FROM python:3.14-slim-bookworm AS builder
 
 WORKDIR /app
 
@@ -35,7 +35,7 @@ RUN find /app/.venv -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null ||
 # ==========================================
 # Stage 2: Runtime (运行时环境)
 # ==========================================
-FROM python:3.13-slim-bookworm
+FROM python:3.14-slim-bookworm
 
 WORKDIR /app
 
