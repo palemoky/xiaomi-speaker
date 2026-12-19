@@ -32,7 +32,7 @@ The Voice of Your Code. <br/>你的代码，掷地有声！
 
 ```mermaid
 graph TD
-    A[External Trigger] -->|Webhook/API| B[Tailscale Funnel]
+    A[External Trigger] -->|Webhook/API| B[Tailscale Funnel / Cloudflare Tunnel]
     B -->|HTTPS| C[FastAPI Server :2010]
     C -->|Generate| D[Piper TTS]
     D -->|Save| E[Audio Cache]
@@ -61,7 +61,7 @@ graph TD
 - Docker 和 Docker Compose
 - 小米音箱
 - 小米账号
-- Tailscale 账号（可选，用于公网访问）
+- Tailscale 或 Cloudflare 账号（可选，用于公网访问）
 
 ### 1. 配置环境变量
 
@@ -110,7 +110,7 @@ curl -X POST http://localhost:2010/webhook/custom \
 - **凭证单独保存**：`userId`、`passToken` 和 `deviceId` 保存在 `MI_TOKEN_PATH` 同目录下的 `.mi.token.credentials`。短期的 `serviceToken` 过期后，服务会用保存的 `passToken` 自动重新登录，不需要重启。请确保 `/app/data` 挂载了持久化卷。
 - **`.env` 只负责初始值**：只有当 `MI_USER_ID` / `MI_PASS_TOKEN` 的值发生变化时才会覆盖已保存的凭证，所以更换 `passToken` 时改 `.env` 并重启即可。
 - **定时保活**：启动时以及之后每隔 `MI_KEEPALIVE_INTERVAL` 秒（默认 6 小时，设为 `0` 关闭）检查一次登录，失效能及时发现。
-- **失败可见**：登录失败时 `/webhook/custom` 返回 `503`，`/health` 的返回内容里 `status` 变为 `degraded`、`xiaomi_login` 变为 `failed`（HTTP 状态码仍是 `200`，以免容器被判定为不健康而反复重启）。可以用 Uptime Kuma 等工具对 `"xiaomi_login":"ok"` 做关键字监控。
+- **失败可见**：登录失败时 `/webhook/custom` 返回 `503`，`/health` 的返回内容里 `status` 变为 `degraded`、`xiaomi_login` 变为 `failed`（HTTP 状态码仍是 `200`，以免影响依赖容器健康状态的 tunnel）。可以用 Uptime Kuma 等工具对 `"xiaomi_login":"ok"` 做关键字监控。
 
 `passToken` 属于账号会话凭证，在小米账号页面退出登录、修改密码或触发风控时会失效，此时需要重新获取。获取时建议用无痕窗口登录，复制后直接关闭窗口，不要点击退出登录。
 
@@ -160,11 +160,21 @@ if cpu_usage > 90:
 
 使用官方 [xiaomi-speaker-action](https://github.com/palemoky/xiaomi-speaker-action) 可以更方便地在 GitHub Actions 中发送通知。
 
-## 🌐 公网访问：Tailscale Funnel（可选）
+## 🌐 公网访问（可选）
 
-如果需要从公网访问服务（例如在 GitHub Actions 里发送通知），可以使用 [Tailscale Funnel](https://tailscale.com/kb/1223/funnel)。它会给这台机器分配一个固定的 HTTPS 地址，不需要自己的域名，也不需要配置 DNS 或反向代理。
+如果需要从公网访问服务（例如在 GitHub Actions 里发送通知），有两种方式：
 
-> ⚠️ **开启 Funnel 前必须设置 `API_SECRET`**。Funnel 的地址对整个公网开放，而未配置 `API_SECRET` 时服务会跳过鉴权，任何知道地址的人都能让音箱播报。
+| | Tailscale Funnel | Cloudflare Tunnel |
+| --- | --- | --- |
+| 需要域名 | 否，使用 `ts.net` 子域名 | 是 |
+| 配置 | 宿主机上一条命令 | Zero Trust 后台 + compose 里的 `tunnel` 容器 |
+| 未授权请求 | 会到达服务，只靠 `API_SECRET` 拦截 | 配合 Cloudflare Access 可以在边缘拦截 |
+
+> ⚠️ **无论哪种方式都请设置 `API_SECRET`**。未配置时服务会跳过鉴权；使用 Funnel 时地址对整个公网开放，任何知道地址的人都能让音箱播报。
+
+### 方式一：Tailscale Funnel（最简单）
+
+[Tailscale Funnel](https://tailscale.com/kb/1223/funnel) 会给这台机器分配一个固定的 HTTPS 地址，不需要自己的域名，也不需要配置 DNS 或反向代理。
 
 1. **在运行服务的机器上安装并登录 Tailscale**
 
@@ -200,6 +210,46 @@ if cpu_usage > 90:
 ```bash
 sudo tailscale funnel --https=443 off
 ```
+
+使用这种方式时不需要 `tunnel` 容器，只启动 speaker 即可：
+
+```bash
+docker compose up -d speaker
+```
+
+### 方式二：Cloudflare Tunnel（更安全）
+
+适合已有域名、希望在请求到达家里之前就完成鉴权的场景。
+
+1. **获取 Tunnel Token**
+   - 登录 [Cloudflare Zero Trust Dashboard](https://one.dash.cloudflare.com/)
+   - 进入 **Networks** > **Connectors** > **Create a tunnel** > **Select Cloudflared**
+   - 命名你的 Tunnel（例如 `xiaomi-speaker`）并保存
+   - 在 "Install and run a connector" 页面，找到 Docker 命令中的 token 部分：
+     `tunnel run --token <EY...>`
+   - 复制这个长字符串 Token
+
+2. **配置 Public Routes**
+   - 在 Tunnel 配置页面的 "Published application routes" 标签
+   - 添加一个 Hostname（例如 `speaker.yourdomain.com`）
+   - **Service** 选择 `HTTP`，URL 填 `localhost:2010`（`docker-compose.yml` 里两个容器都使用宿主机网络）
+
+3. **更新 .env 文件**
+   在 `.env` 文件中添加 Token：
+
+   ```bash
+   TUNNEL_TOKEN=eyJhIjoi...
+   ```
+
+4. **启动服务**
+
+   ```bash
+   docker compose up -d
+   ```
+
+5. **（推荐）用 Cloudflare Access 保护这个 Hostname**
+
+   在 Zero Trust Dashboard 的 **Access** 里为它创建应用和 Service Token，调用时带上 `CF-Access-Client-Id` 和 `CF-Access-Client-Secret` 请求头（[xiaomi-speaker-action](https://github.com/palemoky/xiaomi-speaker-action) 对应 `cf_client_id` 和 `cf_client_secret` 两个输入）。
 
 ## 🔗 相关项目
 
