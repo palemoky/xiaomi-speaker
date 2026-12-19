@@ -469,3 +469,24 @@ def test_credential_store_file_holds_no_service_tokens(tmp_path):
         "passToken",
         "seed",
     }
+
+
+@pytest.mark.asyncio
+async def test_login_without_any_credentials_does_not_contact_xiaomi(tmp_path):
+    """With no passToken and no password there is nothing to send to Xiaomi."""
+    from unittest.mock import MagicMock
+
+    from src.services.speaker import CredentialStore, PassTokenAccount
+
+    session = MagicMock()
+    account = PassTokenAccount(
+        session=session,
+        username="",
+        password="",
+        token_store=str(tmp_path / ".mi.token"),
+        credentials=CredentialStore(tmp_path / ".mi.token.credentials"),
+    )
+
+    assert await account.login("micoapi") is False
+    session.request.assert_not_called()
+    assert account._last_failure is None

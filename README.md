@@ -70,14 +70,9 @@ cp .env.example .env
 vim .env
 ```
 
-### 2. 获取小米设备 ID
+### 2. 填写音箱名称
 
-```bash
-# 先在 .env 中设置 MI_USER 和 MI_PASS，然后运行以下命令获取设备列表
-docker run --rm --env-file .env palemoky/xiaomi-speaker:latest micli list
-```
-
-从输出中找到你的音箱设备 ID（支持 UUID、数字 DID 或设备名称），填入 `.env` 文件的 `MI_DID` 字段。
+在 `.env` 的 `MI_DID` 中填写音箱在米家 App 里的设备名称（也支持 UUID 或数字 DID）。
 
 ### 3. 启动服务
 
@@ -90,7 +85,17 @@ docker-compose up -d
 - Webhook 服务器: `http://localhost:2010`
 - 静态文件服务器: `http://localhost:1810`
 
-### 4. 测试通知
+### 4. 扫码登录小米账号
+
+```bash
+docker exec -it speaker python -m src.qr_login
+```
+
+终端会显示一个二维码，用米家 App 扫码并确认登录即可，不需要重启服务。二维码 5 分钟内有效，过期或命令报错时重新运行一次。
+
+扫码得到的 `passToken` 是小米直接签发给这台机器的，保存在数据卷里，之后由服务自动续期。请确保 `/app/data` 挂载了持久化卷，否则重建容器后需要重新扫码。
+
+### 5. 测试通知
 
 ```bash
 curl -X POST http://localhost:2010/webhook/custom \
@@ -101,18 +106,14 @@ curl -X POST http://localhost:2010/webhook/custom \
 
 如果配置正确,音箱应该会播报"测试通知"。
 
-### 5. 登录问题排查
+### 6. 登录状态与排查
 
-如果遇到 `KeyError: 'userId' Login failed` 登录错误，请参照 https://github.com/Yonsm/MiService/issues/57#issuecomment-2869640864 获取 `userId` 和 `passToken` 并更新到 `.env` 文件中，配置后重启服务即可。
-
-登录状态的维持方式：
-
-- **凭证单独保存**：`userId`、`passToken` 和 `deviceId` 保存在 `MI_TOKEN_PATH` 同目录下的 `.mi.token.credentials`。短期的 `serviceToken` 过期后，服务会用保存的 `passToken` 自动重新登录，不需要重启。请确保 `/app/data` 挂载了持久化卷。
-- **`.env` 只负责初始值**：只有当 `MI_USER_ID` / `MI_PASS_TOKEN` 的值发生变化时才会覆盖已保存的凭证，所以更换 `passToken` 时改 `.env` 并重启即可。
+- **凭证单独保存**：`userId`、`passToken` 和 `deviceId` 保存在 `MI_TOKEN_PATH` 同目录下的 `.mi.token.credentials`。短期的 `serviceToken` 过期后，服务会用保存的 `passToken` 自动重新登录，不需要重启。
 - **定时保活**：启动时以及之后每隔 `MI_KEEPALIVE_INTERVAL` 秒（默认 6 小时，设为 `0` 关闭）检查一次登录，失效能及时发现。
 - **失败可见**：登录失败时 `/webhook/custom` 返回 `503`，`/health` 的返回内容里 `status` 变为 `degraded`、`xiaomi_login` 变为 `failed`（HTTP 状态码仍是 `200`，以免影响依赖容器健康状态的 tunnel）。可以用 Uptime Kuma 等工具对 `"xiaomi_login":"ok"` 做关键字监控。
+- **登录失效时**：日志出现 `Xiaomi rejected the passToken` 时，重新运行第 4 步的扫码命令。在小米账号页面修改密码或移除登录设备会让 `passToken` 失效。
 
-`passToken` 属于账号会话凭证，在小米账号页面退出登录、修改密码或触发风控时会失效，此时需要重新获取。获取时建议用无痕窗口登录，复制后直接关闭窗口，不要点击退出登录。
+不建议再从浏览器 cookie 复制 `passToken`：小米会把在另一台设备上出现的浏览器 `passToken` 判为异常并作废，连同浏览器里的登录一起失效。`MI_USER_ID` / `MI_PASS_TOKEN` 仍然可用，但只在值发生变化时才会覆盖已保存的凭证，使用扫码登录时请留空。
 
 ## 🎯 使用场景
 
