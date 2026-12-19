@@ -10,7 +10,7 @@ The Voice of Your Code. <br/>你的代码，掷地有声！
 [![Docker Hub](https://img.shields.io/docker/v/palemoky/xiaomi-speaker?label=Docker%20Hub&logo=docker)](https://hub.docker.com/r/palemoky/xiaomi-speaker)
 [![Docker Image Size](https://img.shields.io/docker/image-size/palemoky/xiaomi-speaker/latest)](https://hub.docker.com/r/palemoky/xiaomi-speaker)
 [![Tests](https://github.com/palemoky/xiaomi-speaker/actions/workflows/test.yml/badge.svg)](https://github.com/palemoky/xiaomi-speaker/actions/workflows/test.yml)
-[![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)](https://www.python.org/downloads/)
 
 </div>
 
