@@ -34,6 +34,9 @@ def mock_speaker_service():
     service.play_audio_url = AsyncMock(return_value=True)
     service.set_volume = AsyncMock(return_value=True)
     service.connect = AsyncMock()
+    service.check_login = AsyncMock(return_value=True)
+    service.ensure_ready = AsyncMock(return_value=True)
+    service.status = MagicMock(return_value={"xiaomi_login": "ok", "last_login_ok": None})
     service.close = AsyncMock()
 
     return service

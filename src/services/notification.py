@@ -21,6 +21,7 @@ class NotificationService:
         self.speaker = SpeakerService()
         self.queue: asyncio.Queue[str] = asyncio.Queue()
         self.worker_task: asyncio.Task | None = None
+        self.keepalive_task: asyncio.Task | None = None
         self._shutdown = False
 
     def start_worker(self) -> None:
@@ -28,6 +29,28 @@ class NotificationService:
         if self.worker_task is None or self.worker_task.done():
             self.worker_task = asyncio.create_task(self._queue_worker())
             logger.info("Notification queue worker started")
+
+    def start_keepalive(self) -> None:
+        """Start the background task that keeps the Xiaomi login fresh."""
+        if settings.mi_keepalive_interval <= 0:
+            logger.info("Xiaomi login keepalive disabled")
+            return
+        if self.keepalive_task is None or self.keepalive_task.done():
+            self.keepalive_task = asyncio.create_task(self._keepalive_loop())
+            logger.info(f"Xiaomi login keepalive started (every {settings.mi_keepalive_interval}s)")
+
+    async def _keepalive_loop(self) -> None:
+        """Check the Xiaomi login at startup and then at a fixed interval.
+
+        Notifications can be months apart; without this an expired login is
+        only discovered when a notification fails to play.
+        """
+        while not self._shutdown:
+            if await self.speaker.check_login():
+                logger.info("Xiaomi login check passed")
+            else:
+                logger.error("Xiaomi login check failed; notifications will not play")
+            await asyncio.sleep(settings.mi_keepalive_interval)
 
     async def _queue_worker(self) -> None:
         """Background worker that processes notifications from the queue."""
@@ -68,13 +91,14 @@ class NotificationService:
             logger.info(f"Waiting for {self.queue.qsize()} queued notifications to complete...")
             await self.queue.join()
 
-        # Cancel worker task
-        if self.worker_task and not self.worker_task.done():
-            self.worker_task.cancel()
-            try:
-                await self.worker_task
-            except asyncio.CancelledError:
-                pass
+        # Cancel background tasks
+        for task in (self.worker_task, self.keepalive_task):
+            if task and not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
 
         await self.speaker.close()
         logger.info("Notification service cleanup complete")

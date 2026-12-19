@@ -1,10 +1,15 @@
 """Tests for SpeakerService."""
 
+import tempfile
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from src.services.speaker import SpeakerService
+
+# connect() creates the token directory, so point it somewhere disposable
+TOKEN_PATH = str(Path(tempfile.mkdtemp()) / ".mi.token")
 
 
 @pytest.fixture
@@ -72,7 +77,7 @@ class TestSpeakerServiceConnect:
         with (
             patch("src.services.speaker.settings") as mock_settings,
             patch("src.services.speaker.ClientSession", return_value=mock_session),
-            patch("src.services.speaker.MiAccount", return_value=mock_account),
+            patch("src.services.speaker.PassTokenAccount", return_value=mock_account),
             patch("src.services.speaker.MiNAService", return_value=mock_mina_service),
         ):
             mock_settings.mi_user = "test_user"
@@ -80,6 +85,7 @@ class TestSpeakerServiceConnect:
             mock_settings.mi_did = "uuid-1234-5678"
             mock_settings.mi_user_id = "123456789"
             mock_settings.mi_pass_token = "gkwvT72"
+            mock_settings.mi_token_path = TOKEN_PATH
 
             service = SpeakerService()
             await service.connect()
@@ -94,7 +100,7 @@ class TestSpeakerServiceConnect:
         with (
             patch("src.services.speaker.settings") as mock_settings,
             patch("src.services.speaker.ClientSession", return_value=mock_session),
-            patch("src.services.speaker.MiAccount", return_value=mock_account),
+            patch("src.services.speaker.PassTokenAccount", return_value=mock_account),
             patch("src.services.speaker.MiNAService", return_value=mock_mina_service),
         ):
             mock_settings.mi_user = "test_user"
@@ -102,6 +108,7 @@ class TestSpeakerServiceConnect:
             mock_settings.mi_did = "11223344"
             mock_settings.mi_user_id = "123456789"
             mock_settings.mi_pass_token = "gkwvT72"
+            mock_settings.mi_token_path = TOKEN_PATH
 
             service = SpeakerService()
             await service.connect()
@@ -115,7 +122,7 @@ class TestSpeakerServiceConnect:
         with (
             patch("src.services.speaker.settings") as mock_settings,
             patch("src.services.speaker.ClientSession", return_value=mock_session),
-            patch("src.services.speaker.MiAccount", return_value=mock_account),
+            patch("src.services.speaker.PassTokenAccount", return_value=mock_account),
             patch("src.services.speaker.MiNAService", return_value=mock_mina_service),
         ):
             mock_settings.mi_user = "test_user"
@@ -123,6 +130,7 @@ class TestSpeakerServiceConnect:
             mock_settings.mi_did = "北京小米音箱"
             mock_settings.mi_user_id = "123456789"
             mock_settings.mi_pass_token = "gkwvT72"
+            mock_settings.mi_token_path = TOKEN_PATH
 
             service = SpeakerService()
             await service.connect()
@@ -136,7 +144,7 @@ class TestSpeakerServiceConnect:
         with (
             patch("src.services.speaker.settings") as mock_settings,
             patch("src.services.speaker.ClientSession", return_value=mock_session),
-            patch("src.services.speaker.MiAccount", return_value=mock_account),
+            patch("src.services.speaker.PassTokenAccount", return_value=mock_account),
             patch("src.services.speaker.MiNAService", return_value=mock_mina_service),
         ):
             mock_settings.mi_user = "test_user"
@@ -144,6 +152,7 @@ class TestSpeakerServiceConnect:
             mock_settings.mi_did = "non_existent_device"
             mock_settings.mi_user_id = "123456789"
             mock_settings.mi_pass_token = "gkwvT72"
+            mock_settings.mi_token_path = TOKEN_PATH
 
             service = SpeakerService()
 
@@ -159,7 +168,7 @@ class TestSpeakerServiceConnect:
         with (
             patch("src.services.speaker.settings") as mock_settings,
             patch("src.services.speaker.ClientSession", return_value=mock_session),
-            patch("src.services.speaker.MiAccount", return_value=mock_account),
+            patch("src.services.speaker.PassTokenAccount", return_value=mock_account),
             patch("src.services.speaker.MiNAService", return_value=mock_service),
         ):
             mock_settings.mi_user = "test_user"
@@ -167,6 +176,7 @@ class TestSpeakerServiceConnect:
             mock_settings.mi_did = "test_device"
             mock_settings.mi_user_id = "123456789"
             mock_settings.mi_pass_token = "gkwvT72"
+            mock_settings.mi_token_path = TOKEN_PATH
 
             service = SpeakerService()
 
@@ -260,7 +270,7 @@ class TestSpeakerServicePlayAudioUrl:
         with (
             patch("src.services.speaker.settings") as mock_settings,
             patch("src.services.speaker.ClientSession", return_value=mock_session),
-            patch("src.services.speaker.MiAccount", return_value=mock_account),
+            patch("src.services.speaker.PassTokenAccount", return_value=mock_account),
             patch("src.services.speaker.MiNAService", return_value=mock_mina_service),
         ):
             mock_settings.mi_user = "test_user"
@@ -268,6 +278,7 @@ class TestSpeakerServicePlayAudioUrl:
             mock_settings.mi_did = "uuid-1234-5678"
             mock_settings.mi_user_id = "123456789"
             mock_settings.mi_pass_token = "gkwvT72"
+            mock_settings.mi_token_path = TOKEN_PATH
 
             service = SpeakerService()
             result = await service.play_audio_url("http://example.com/audio.mp3")

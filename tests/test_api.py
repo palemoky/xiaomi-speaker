@@ -20,6 +20,7 @@ def mock_notification():
     with patch("src.api.webhooks.notification") as mock:
         mock.send_github_notification = AsyncMock(return_value=True)
         mock.send_custom_notification = AsyncMock(return_value=True)
+        mock.speaker.ensure_ready = AsyncMock(return_value=True)
         yield mock
 
 

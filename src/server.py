@@ -35,6 +35,7 @@ async def lifespan(app: FastAPI):
 
     notification.start_worker()
     logger.info("Notification queue worker started")
+    notification.start_keepalive()
 
     yield
 
@@ -73,8 +74,19 @@ def create_app() -> FastAPI:
     # Health check endpoint
     @app.get("/health")
     async def health_check():
-        """Health check endpoint."""
-        return {"status": "healthy"}
+        """Health check endpoint.
+
+        Always answers 200 while the process is up: it backs the container
+        health check, and the tunnel in docker-compose.yml waits on that, so a
+        Xiaomi login problem must not keep the tunnel from starting. The login
+        state is reported in the body instead ("degraded" once a login failed)
+        for monitors that can match on it.
+        """
+        from src.api.webhooks import notification
+
+        speaker_status = notification.speaker.status()
+        degraded = speaker_status["xiaomi_login"] == "failed"
+        return {"status": "degraded" if degraded else "healthy", **speaker_status}
 
     # Root endpoint
     @app.get("/")

@@ -309,6 +309,15 @@ async def custom_notification(
             detail="Missing 'message' field",
         )
 
+    # Playback happens later on the queue, so confirm the login now: a caller
+    # should not be told "sent" for a message the speaker will never play.
+    if not await notification.speaker.ensure_ready():
+        logger.error("Rejecting custom notification: Xiaomi login failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Speaker unavailable: Xiaomi login failed",
+        )
+
     logger.info(f"Sending custom notification: {message}")
 
     success = await notification.send_custom_notification(message)
