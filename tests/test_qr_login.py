@@ -138,3 +138,22 @@ def test_changed_environment_token_still_reseeds(tmp_path: Path):
     reloaded = CredentialStore(path, user_id="1", pass_token="V1:newer").load()
 
     assert reloaded["passToken"] == "V1:newer"
+
+
+@pytest.mark.parametrize(
+    ("error", "code", "message"),
+    [
+        (KeyboardInterrupt(), 130, "Cancelled"),
+        (RuntimeError("The QR code expired"), 1, "QR login failed: The QR code expired"),
+    ],
+)
+def test_run_reports_expected_failures_without_traceback(monkeypatch, capsys, error, code, message):
+    async def failing_main() -> int:
+        raise error
+
+    monkeypatch.setattr(qr_login, "main", failing_main)
+
+    assert qr_login.run() == code
+    err = capsys.readouterr().err
+    assert message in err
+    assert "Traceback" not in err
