@@ -41,7 +41,6 @@ dev = [
     "pytest-mock",
     "pytest-xdist",
     "pytest-cov",
-    "types-qrcode>=8.3.0.20261218",
 ]
 
 [build-system]
@@ -94,6 +93,10 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = "piper.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "qrcode.*"
 ignore_missing_imports = true
 
 # =======================================================
