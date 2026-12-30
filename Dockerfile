@@ -19,12 +19,38 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-install-project --no-dev --no-editable
 
-# 3. 优化虚拟环境大小
-RUN find /app/.venv -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true \
-    && find /app/.venv -type f -name "*.pyc" -delete \
-    && find /app/.venv -type f -name "*.pyo" -delete \
-    && find /app/.venv -type d -name "tests" -exec rm -rf {} + 2>/dev/null || true \
-    && find /app/.venv -type d -name "test" -exec rm -rf {} + 2>/dev/null || true
+# 3. 删掉运行时不会加载的文件
+RUN <<'EOF'
+set -eux
+site=$(echo /app/.venv/lib/python*/site-packages)
+
+# miservice-fork 声明了这些依赖，但只有它的命令行工具 micli 用得到，服务不导入。
+uv pip uninstall --python /app/.venv rich pygments markdown-it-py mdurl mutagen setuptools
+
+# onnxruntime 的 C API 共享库。Python 绑定自身已经包含运行时，不链接也不加载它。
+rm "$site"/onnxruntime/capi/libonnxruntime.so.*
+
+# espeak-ng 的发音词典只留英文和普通话，本服务只合成这两种语言。
+find "$site/piper/espeak-ng-data" -name '*_dict' ! -name en_dict ! -name cmn_dict -delete
+
+# 阿拉伯语注音模型，只有阿拉伯语音色才会加载。
+rm "$site/piper/tashkeel/model.onnx"
+
+find /app/.venv -depth -type d \( -name __pycache__ -o -name tests -o -name test \) -exec rm -rf {} +
+find /app/.venv -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete
+EOF
+
+# 4. 确认删减之后依赖还能导入，两种语言还能转成音素。
+# 依赖升级后如果开始用到上面删掉的文件，构建会在这里失败，而不是到运行时才出错。
+RUN /app/.venv/bin/python -B - <<'EOF'
+import aiohttp, fastapi, miservice, onnxruntime, qrcode, uvicorn
+from piper import PiperVoice
+from piper.phonemize_espeak import EspeakPhonemizer
+
+phonemizer = EspeakPhonemizer()
+assert phonemizer.phonemize("cmn", "你好")[0], "cmn"
+assert phonemizer.phonemize("en-us", "hello")[0], "en-us"
+EOF
 
 # ==========================================
 # Stage 2: Runtime (运行时环境)
