@@ -254,6 +254,18 @@ class TestPassTokenAccount:
 
         login.assert_awaited_once()
 
+    async def test_new_pass_token_is_tried_during_cooldown(self, tmp_path):
+        """The cooldown guards the passToken that failed, not one from a QR login since."""
+        account = make_account(tmp_path)
+        seen: list = []
+
+        with library_login(RuntimeError("rejected"), LOGIN_OK, account=account, seen=seen):
+            assert await account.login(SID) is False
+            CredentialStore(account.credentials.path).replace("1001", "token-from-qr")
+            assert await account.login(SID) is True
+
+        assert seen[1][1]["passToken"] == "token-from-qr"
+
     async def test_login_is_retried_after_cooldown(self, tmp_path):
         account = make_account(tmp_path)
 
@@ -373,6 +385,69 @@ class TestSpeakerLoginState:
         service._record_login(True)
 
         assert await service.play_audio_url("http://example.invalid/a.wav") is False
+        assert service.status()["xiaomi_login"] == "ok"
+
+
+class TestLoginWithoutConnection:
+    """Logins while no connection was ever established, as after a failed start.
+
+    Every such attempt builds a new account, so nothing here may live on it.
+    """
+
+    @pytest.fixture
+    def xiaomi(self):
+        """A session that answers the device list; the login itself is set per test."""
+        devices = MagicMock()
+        devices.status = 200
+        devices.json = AsyncMock(return_value={"code": 0, "data": DEVICES})
+        ctx = MagicMock()
+        ctx.__aenter__ = AsyncMock(return_value=devices)
+        ctx.__aexit__ = AsyncMock(return_value=False)
+        session = MagicMock()
+        session.request = MagicMock(return_value=ctx)
+        with (
+            patch("src.services.speaker.ClientSession", return_value=session),
+            patch.object(
+                speaker_module.MiAccount,
+                "_securityTokenService",
+                AsyncMock(return_value="service-token"),
+            ),
+        ):
+            yield session
+
+    async def test_failed_login_is_not_repeated_during_cooldown(self, speaker_settings, xiaomi):
+        """A burst of notifications after a failed start must not be a burst of logins."""
+        service = SpeakerService()
+
+        with library_login(RuntimeError("rejected")) as login:
+            assert await service.check_login() is False
+            assert await service.check_login() is False
+            assert await service.check_login() is False
+
+        login.assert_awaited_once()
+
+    async def test_login_is_tried_again_after_cooldown(self, speaker_settings, xiaomi):
+        service = SpeakerService()
+
+        with library_login(RuntimeError("rejected"), LOGIN_OK) as login:
+            assert await service.check_login() is False
+            later = speaker_module.time.monotonic() + speaker_module.LOGIN_RETRY_COOLDOWN + 1
+            with patch.object(speaker_module.time, "monotonic", return_value=later):
+                assert await service.check_login() is True
+
+        assert login.await_count == 2
+
+    async def test_credentials_from_a_qr_login_are_tried_at_once(
+        self, speaker_settings, xiaomi, tmp_path
+    ):
+        service = SpeakerService()
+
+        with library_login(RuntimeError("rejected"), LOGIN_OK) as login:
+            assert await service.check_login() is False
+            CredentialStore(tmp_path / ".mi.token.credentials").replace("1001", "token-from-qr")
+            assert await service.check_login() is True
+
+        assert login.await_count == 2
         assert service.status()["xiaomi_login"] == "ok"
 
 
@@ -499,6 +574,33 @@ class TestFailureIsReported:
             "last_login_ok": None,
         }
 
+    def test_login_check_logs_in_now_and_reports_the_result(self, client, notification):
+        with patch("src.api.webhooks.settings") as mock_settings:
+            mock_settings.api_secret = "s"
+            response = client.post("/login/check", headers={"Speaker-API-Secret": "s"})
+
+        notification.speaker.ensure_ready.assert_awaited_once()
+        assert response.status_code == 200
+        assert response.json()["xiaomi_login"] == "ok"
+
+    def test_login_check_is_503_when_the_login_still_fails(self, client, notification):
+        notification.speaker.ensure_ready = AsyncMock(return_value=False)
+        notification.speaker.status.return_value = {"xiaomi_login": "failed", "last_login_ok": None}
+        with patch("src.api.webhooks.settings") as mock_settings:
+            mock_settings.api_secret = "s"
+            response = client.post("/login/check", headers={"Speaker-API-Secret": "s"})
+
+        assert response.status_code == 503
+        assert response.json()["status"] == "degraded"
+
+    def test_login_check_requires_the_api_secret(self, client, notification):
+        with patch("src.api.webhooks.settings") as mock_settings:
+            mock_settings.api_secret = "s"
+            response = client.post("/login/check")
+
+        assert response.status_code == 401
+        notification.speaker.ensure_ready.assert_not_awaited()
+
     def test_readiness_is_200_before_first_login_attempt(self, client, notification):
         notification.speaker.status.return_value = {
             "xiaomi_login": "unknown",
@@ -540,4 +642,4 @@ async def test_login_without_any_credentials_does_not_contact_xiaomi(tmp_path):
 
     assert await account.login("micoapi") is False
     session.request.assert_not_called()
-    assert account._last_failure is None
+    assert account.cooldown.blocks(None) is False

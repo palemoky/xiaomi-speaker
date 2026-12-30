@@ -8,6 +8,9 @@ It asks Xiaomi for a login QR code, waits until it is confirmed in the Mi Home
 app, and stores the passToken Xiaomi issues. That token belongs to this
 machine's deviceId, unlike one copied from a browser, which Xiaomi revokes when
 it shows up on another device.
+
+It then tells the running service to log in with the new credentials and
+prints whether that worked.
 """
 
 import asyncio
@@ -19,7 +22,7 @@ from typing import Any
 
 import qrcode
 import qrcode.constants
-from aiohttp import ClientSession, ClientTimeout
+from aiohttp import ClientError, ClientSession, ClientTimeout
 
 from src.config import settings
 from src.services.speaker import USER_AGENT, CredentialStore
@@ -86,6 +89,29 @@ async def wait_for_scan(session: ClientSession, poll_url: str, timeout: float) -
     return data
 
 
+async def notify_service(session: ClientSession) -> str:
+    """Have the running service log in with the stored credentials; describe the result.
+
+    The service is a separate process and does not watch the credential store.
+    """
+    host = settings.server_host
+    if host in ("", "0.0.0.0", "::"):
+        host = "127.0.0.1"
+    url = f"http://{host}:{settings.server_port}/login/check"
+    headers = {"Speaker-API-Secret": settings.api_secret} if settings.api_secret else {}
+    try:
+        async with session.post(url, headers=headers, timeout=ClientTimeout(total=30)) as r:
+            status = r.status
+    except (ClientError, TimeoutError):
+        return (
+            f"The service did not answer at {url}. "
+            "It will log in with the new credentials when it starts or at its next login."
+        )
+    if status == 200:
+        return "The running service is logged in to Xiaomi again."
+    return f"The running service could not log in (HTTP {status}); check its logs."
+
+
 def print_qr(login_url: str) -> None:
     """Draw the login URL as a QR code in the terminal."""
     # A one-module quiet zone keeps the code as small as a terminal allows.
@@ -111,6 +137,8 @@ async def main() -> int:
 
     store.replace(str(result["userId"]), str(result["passToken"]))
     print(f"Logged in. Credentials stored in {store.path}", flush=True)
+    async with ClientSession() as session:
+        print(await notify_service(session), flush=True)
     return 0
 
 
