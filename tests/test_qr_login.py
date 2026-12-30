@@ -2,9 +2,10 @@
 
 import json
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
+from aiohttp import ClientConnectionError
 
 from src import qr_login
 from src.services.speaker import CredentialStore
@@ -95,6 +96,63 @@ async def test_wait_for_scan_rejects_answer_without_token():
 
     with pytest.raises(RuntimeError, match="code=70016"):
         await qr_login.wait_for_scan(session, "https://lp", 300)
+
+
+class TestNotifyService:
+    @pytest.fixture
+    def service_settings(self):
+        with patch("src.qr_login.settings") as mock_settings:
+            mock_settings.server_host = "0.0.0.0"
+            mock_settings.server_port = 2010
+            mock_settings.api_secret = "s3cret"
+            yield mock_settings
+
+    @staticmethod
+    def session_answering(response: object) -> MagicMock:
+        session = MagicMock()
+        if isinstance(response, Exception):
+            session.post = MagicMock(side_effect=response)
+        else:
+            session.post = MagicMock(return_value=response)
+        return session
+
+    async def test_asks_the_local_service_to_check_the_login(self, service_settings):
+        session = self.session_answering(FakeResponse(200))
+
+        message = await qr_login.notify_service(session)
+
+        (url,), kwargs = session.post.call_args
+        assert url == "http://127.0.0.1:2010/login/check"
+        assert kwargs["headers"] == {"Speaker-API-Secret": "s3cret"}
+        assert "logged in to Xiaomi again" in message
+
+    async def test_sends_no_secret_when_none_is_configured(self, service_settings):
+        service_settings.api_secret = None
+        session = self.session_answering(FakeResponse(200))
+
+        await qr_login.notify_service(session)
+
+        assert session.post.call_args.kwargs["headers"] == {}
+
+    async def test_uses_the_configured_host(self, service_settings):
+        service_settings.server_host = "192.168.1.5"
+        session = self.session_answering(FakeResponse(200))
+
+        await qr_login.notify_service(session)
+
+        assert session.post.call_args.args[0] == "http://192.168.1.5:2010/login/check"
+
+    async def test_reports_a_login_that_still_fails(self, service_settings):
+        message = await qr_login.notify_service(self.session_answering(FakeResponse(503)))
+
+        assert "could not log in (HTTP 503)" in message
+
+    async def test_service_not_running_is_not_an_error(self, service_settings):
+        session = self.session_answering(ClientConnectionError("refused"))
+
+        message = await qr_login.notify_service(session)
+
+        assert "did not answer" in message
 
 
 def test_print_qr_draws_a_code(capsys):

@@ -3,11 +3,12 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from src.api import webhook_router
+from src.api.webhooks import verify_api_key
 from src.config import settings
 
 # Configure logging
@@ -56,6 +57,12 @@ def health_report() -> dict[str, str | None]:
     return {"status": "degraded" if degraded else "healthy", **speaker_status}
 
 
+def readiness_response() -> JSONResponse:
+    """The health report, answered with 503 once a Xiaomi login failed."""
+    report = health_report()
+    return JSONResponse(report, status_code=503 if report["status"] == "degraded" else 200)
+
+
 def create_app() -> FastAPI:
     """Create and configure FastAPI application.
 
@@ -101,8 +108,20 @@ def create_app() -> FastAPI:
         For monitors that only look at the status code. The container health
         check must stay on /health.
         """
-        report = health_report()
-        return JSONResponse(report, status_code=503 if report["status"] == "degraded" else 200)
+        return readiness_response()
+
+    @app.post("/login/check")
+    async def login_check(_: str = Depends(verify_api_key)):
+        """Check the Xiaomi login now instead of at the next scheduled check.
+
+        The QR login calls this after storing new credentials: it runs in
+        another process, so this is how the running service hears about them.
+        Answers like /health/ready.
+        """
+        from src.api.webhooks import notification
+
+        await notification.speaker.ensure_ready()
+        return readiness_response()
 
     # Root endpoint
     @app.get("/")
@@ -114,6 +133,7 @@ def create_app() -> FastAPI:
             "endpoints": {
                 "health": "/health",
                 "readiness": "/health/ready",
+                "login_check": "/login/check",
                 "github_webhook": "/webhook/github",
                 "custom_notification": "/webhook/custom",
             },

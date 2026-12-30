@@ -574,6 +574,33 @@ class TestFailureIsReported:
             "last_login_ok": None,
         }
 
+    def test_login_check_logs_in_now_and_reports_the_result(self, client, notification):
+        with patch("src.api.webhooks.settings") as mock_settings:
+            mock_settings.api_secret = "s"
+            response = client.post("/login/check", headers={"Speaker-API-Secret": "s"})
+
+        notification.speaker.ensure_ready.assert_awaited_once()
+        assert response.status_code == 200
+        assert response.json()["xiaomi_login"] == "ok"
+
+    def test_login_check_is_503_when_the_login_still_fails(self, client, notification):
+        notification.speaker.ensure_ready = AsyncMock(return_value=False)
+        notification.speaker.status.return_value = {"xiaomi_login": "failed", "last_login_ok": None}
+        with patch("src.api.webhooks.settings") as mock_settings:
+            mock_settings.api_secret = "s"
+            response = client.post("/login/check", headers={"Speaker-API-Secret": "s"})
+
+        assert response.status_code == 503
+        assert response.json()["status"] == "degraded"
+
+    def test_login_check_requires_the_api_secret(self, client, notification):
+        with patch("src.api.webhooks.settings") as mock_settings:
+            mock_settings.api_secret = "s"
+            response = client.post("/login/check")
+
+        assert response.status_code == 401
+        notification.speaker.ensure_ready.assert_not_awaited()
+
     def test_readiness_is_200_before_first_login_attempt(self, client, notification):
         notification.speaker.status.return_value = {
             "xiaomi_login": "unknown",
