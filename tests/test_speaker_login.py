@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from src.services import speaker as speaker_module
 from src.services.notification import NotificationService
-from src.services.speaker import CredentialStore, PassTokenAccount, SpeakerService
+from src.services.speaker import USER_AGENT, CredentialStore, PassTokenAccount, SpeakerService
 
 SID = "micoapi"
 LOGIN_OK = {
@@ -166,6 +166,31 @@ class TestPassTokenAccount:
         assert result == {"code": 0, "data": []}
         assert login.await_count == 2  # one initial login, one passToken re-login
         assert all(call.args[0].startswith("serviceLogin?") for call in login.await_args_list)
+
+    async def test_every_request_carries_the_same_user_agent(self, tmp_path):
+        """Not patched at _serviceLogin: that is where the library picks a random one."""
+        account = make_account(tmp_path)
+
+        def response(payload):
+            resp = MagicMock()
+            resp.status = 200
+            resp.read = AsyncMock(return_value=b"&&&START&&&" + json.dumps(payload).encode())
+            resp.json = AsyncMock(return_value=payload)
+            ctx = MagicMock()
+            ctx.__aenter__ = AsyncMock(return_value=resp)
+            ctx.__aexit__ = AsyncMock(return_value=False)
+            return ctx
+
+        account.session.request = MagicMock(
+            side_effect=[response(LOGIN_OK), response(LOGIN_OK), response({"code": 0})]
+        )
+
+        await account.login(SID)
+        account.token = None  # what MiAccount.mi_request does on a 401
+        await account.mi_request(SID, "https://example.invalid/devices", None, {})
+
+        sent = [call.kwargs["headers"]["User-Agent"] for call in account.session.request.mock_calls]
+        assert sent == [USER_AGENT] * 3  # two logins and the request itself
 
     async def test_login_clears_cookies_left_by_earlier_login(self, tmp_path):
         account = make_account(tmp_path)
@@ -455,6 +480,32 @@ class TestFailureIsReported:
         }
 
         assert client.get("/health").json()["status"] == "healthy"
+
+    def test_readiness_is_200_while_login_works(self, client, notification):
+        response = client.get("/health/ready")
+
+        assert response.status_code == 200
+        assert response.json() == client.get("/health").json()
+
+    def test_readiness_is_503_when_login_failed(self, client, notification):
+        notification.speaker.status.return_value = {"xiaomi_login": "failed", "last_login_ok": None}
+
+        response = client.get("/health/ready")
+
+        assert response.status_code == 503
+        assert response.json() == {
+            "status": "degraded",
+            "xiaomi_login": "failed",
+            "last_login_ok": None,
+        }
+
+    def test_readiness_is_200_before_first_login_attempt(self, client, notification):
+        notification.speaker.status.return_value = {
+            "xiaomi_login": "unknown",
+            "last_login_ok": None,
+        }
+
+        assert client.get("/health/ready").status_code == 200
 
 
 def test_credential_store_file_holds_no_service_tokens(tmp_path):

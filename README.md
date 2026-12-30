@@ -110,7 +110,7 @@ curl -X POST http://localhost:2010/webhook/custom \
 
 - **凭证单独保存**：`userId`、`passToken` 和 `deviceId` 保存在 `MI_TOKEN_PATH` 同目录下的 `.mi.token.credentials`。短期的 `serviceToken` 过期后，服务会用保存的 `passToken` 自动重新登录，不需要重启。
 - **定时保活**：启动时以及之后每隔 `MI_KEEPALIVE_INTERVAL` 秒（默认 6 小时，设为 `0` 关闭）检查一次登录，失效能及时发现。
-- **失败可见**：登录失败时 `/webhook/custom` 返回 `503`，`/health` 的返回内容里 `status` 变为 `degraded`、`xiaomi_login` 变为 `failed`（HTTP 状态码仍是 `200`，以免影响依赖容器健康状态的 tunnel）。可以用 Uptime Kuma 等工具对 `"xiaomi_login":"ok"` 做关键字监控。
+- **失败可见**：登录失败时 `/webhook/custom` 返回 `503`，`/health` 的返回内容里 `status` 变为 `degraded`、`xiaomi_login` 变为 `failed`（HTTP 状态码仍是 `200`，以免影响依赖容器健康状态的 tunnel）。`/health/ready` 返回同样的内容，但登录失败时状态码是 `503`，Uptime Kuma 等监控工具直接监控这个地址即可。
 - **登录失效时**：日志出现 `Xiaomi rejected the passToken` 时，重新运行第 4 步的扫码命令。在小米账号页面修改密码或移除登录设备会让 `passToken` 失效。
 
 不建议再从浏览器 cookie 复制 `passToken`：小米会把在另一台设备上出现的浏览器 `passToken` 判为异常并作废，连同浏览器里的登录一起失效。`MI_USER_ID` / `MI_PASS_TOKEN` 仍然可用，但只在值发生变化时才会覆盖已保存的凭证，使用扫码登录时请留空。

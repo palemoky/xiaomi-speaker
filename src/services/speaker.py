@@ -22,6 +22,13 @@ logger = logging.getLogger(__name__)
 LOGIN_RETRY_COOLDOWN = 300.0
 # A login confirmed more recently than this is trusted without asking Xiaomi again.
 READY_MAX_AGE = 300.0
+# Every request to Xiaomi carries this User-Agent, the QR login included. The
+# passToken is issued to one deviceId; miservice would otherwise pick a new random
+# browser for each login, so that one device seems to change browser every day.
+USER_AGENT = (
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/126.0 Mobile Safari/537.36"
+)
 
 
 class CredentialStore:
@@ -111,6 +118,12 @@ class CredentialStore:
         self._write(data)
 
 
+class _FixedUserAgent:
+    """Stands in for miservice's random User-Agent generator."""
+
+    random = USER_AGENT
+
+
 class PassTokenAccount(MiAccount):
     """MiAccount that always logs in from the stored passToken.
 
@@ -121,6 +134,9 @@ class PassTokenAccount(MiAccount):
     login keeps the passToken route available.
 
     While a passToken is stored the password login is never attempted.
+
+    Stock MiAccount also draws a random User-Agent for each login; this one
+    always sends USER_AGENT.
     """
 
     token: dict[str, Any] | None
@@ -134,6 +150,10 @@ class PassTokenAccount(MiAccount):
         credentials: CredentialStore,
     ) -> None:
         super().__init__(session, username, password, token_store)
+        # The library reads `ua.random` before each login and sends `now_ua`
+        # with every other request.
+        self.ua = _FixedUserAgent()
+        self.now_ua = USER_AGENT
         self.credentials = credentials
         self._last_failure: float | None = None
 

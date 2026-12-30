@@ -22,14 +22,10 @@ import qrcode.constants
 from aiohttp import ClientSession, ClientTimeout
 
 from src.config import settings
-from src.services.speaker import CredentialStore
+from src.services.speaker import USER_AGENT, CredentialStore
 
 SID = "micoapi"
 LOGIN_URL = "https://account.xiaomi.com/longPolling/loginUrl"
-USER_AGENT = (
-    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/126.0 Mobile Safari/537.36"
-)
 JSON_PREFIX = "&&&START&&&"
 
 
