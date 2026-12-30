@@ -118,6 +118,36 @@ class CredentialStore:
         self._write(data)
 
 
+class LoginCooldown:
+    """Remembers a failed login, so the same passToken is not tried again at once.
+
+    It belongs to the SpeakerService, not to the account: a connect that fails
+    throws its account away, and the cooldown has to outlive it.
+    """
+
+    def __init__(self) -> None:
+        self._failed_at: float | None = None
+        self._pass_token: str | None = None
+
+    def blocks(self, pass_token: str | None) -> bool:
+        """True while the last failure is recent and was with this same passToken.
+
+        A passToken stored since the failure (a QR login) is tried at once.
+        """
+        return (
+            self._failed_at is not None
+            and time.monotonic() - self._failed_at < LOGIN_RETRY_COOLDOWN
+            and pass_token == self._pass_token
+        )
+
+    def failed(self, pass_token: str | None) -> None:
+        self._failed_at = time.monotonic()
+        self._pass_token = pass_token
+
+    def succeeded(self) -> None:
+        self._failed_at = None
+
+
 class _FixedUserAgent:
     """Stands in for miservice's random User-Agent generator."""
 
@@ -148,6 +178,7 @@ class PassTokenAccount(MiAccount):
         password: str,
         token_store: str,
         credentials: CredentialStore,
+        cooldown: LoginCooldown | None = None,
     ) -> None:
         super().__init__(session, username, password, token_store)
         # The library reads `ua.random` before each login and sends `now_ua`
@@ -155,17 +186,14 @@ class PassTokenAccount(MiAccount):
         self.ua = _FixedUserAgent()
         self.now_ua = USER_AGENT
         self.credentials = credentials
-        self._last_failure: float | None = None
+        self.cooldown = cooldown or LoginCooldown()
 
     async def login(self, sid: str) -> bool:
-        if (
-            self._last_failure is not None
-            and time.monotonic() - self._last_failure < LOGIN_RETRY_COOLDOWN
-        ):
+        stored = self.credentials.load()
+        if self.cooldown.blocks(stored.get("passToken")):
             logger.warning("Skipping Xiaomi login: the last attempt failed moments ago")
             return False
 
-        stored = self.credentials.load()
         if not stored.get("passToken") and not (self.username and self.password):
             # Nothing to log in with yet. Do not start the cooldown, so a QR
             # login takes effect on the next attempt.
@@ -181,10 +209,10 @@ class PassTokenAccount(MiAccount):
             cookie_jar.clear()
         ok = bool(await super().login(sid))
         if ok and self.token:
-            self._last_failure = None
+            self.cooldown.succeeded()
             self.credentials.remember(self.token)
         else:
-            self._last_failure = time.monotonic()
+            self.cooldown.failed(stored.get("passToken"))
         return ok
 
     async def _serviceLogin(self, uri: str, data: Any = None) -> Any:
@@ -223,6 +251,7 @@ class SpeakerService:
         self.account: MiAccount | None = None
         self.service: MiNAService | None = None
         self.session: ClientSession | None = None
+        self._login_cooldown = LoginCooldown()
 
         # Login state: None until the first attempt, then True/False.
         self.login_ok: bool | None = None
@@ -267,6 +296,7 @@ class SpeakerService:
                 password=settings.mi_pass,
                 token_store=str(token_path),  # Enable token persistence
                 credentials=credentials,
+                cooldown=self._login_cooldown,
             )
             service = MiNAService(account)
 
