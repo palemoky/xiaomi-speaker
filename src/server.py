@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from src.api import webhook_router
 from src.config import settings
@@ -46,6 +47,15 @@ async def lifespan(app: FastAPI):
     logger.info("Cleanup complete")
 
 
+def health_report() -> dict[str, str | None]:
+    """Process and Xiaomi login state, as the health endpoints report it."""
+    from src.api.webhooks import notification
+
+    speaker_status = notification.speaker.status()
+    degraded = speaker_status["xiaomi_login"] == "failed"
+    return {"status": "degraded" if degraded else "healthy", **speaker_status}
+
+
 def create_app() -> FastAPI:
     """Create and configure FastAPI application.
 
@@ -79,14 +89,20 @@ def create_app() -> FastAPI:
         Always answers 200 while the process is up: it backs the container
         health check, and the tunnel in docker-compose.yml waits on that, so a
         Xiaomi login problem must not keep the tunnel from starting. The login
-        state is reported in the body instead ("degraded" once a login failed)
-        for monitors that can match on it.
+        state is reported in the body instead ("degraded" once a login failed);
+        /health/ready turns it into a status code.
         """
-        from src.api.webhooks import notification
+        return health_report()
 
-        speaker_status = notification.speaker.status()
-        degraded = speaker_status["xiaomi_login"] == "failed"
-        return {"status": "degraded" if degraded else "healthy", **speaker_status}
+    @app.get("/health/ready")
+    async def readiness_check():
+        """Same report as /health, answered with 503 once a Xiaomi login failed.
+
+        For monitors that only look at the status code. The container health
+        check must stay on /health.
+        """
+        report = health_report()
+        return JSONResponse(report, status_code=503 if report["status"] == "degraded" else 200)
 
     # Root endpoint
     @app.get("/")
@@ -97,6 +113,7 @@ def create_app() -> FastAPI:
             "version": "0.1.0",
             "endpoints": {
                 "health": "/health",
+                "readiness": "/health/ready",
                 "github_webhook": "/webhook/github",
                 "custom_notification": "/webhook/custom",
             },

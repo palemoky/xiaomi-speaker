@@ -481,6 +481,32 @@ class TestFailureIsReported:
 
         assert client.get("/health").json()["status"] == "healthy"
 
+    def test_readiness_is_200_while_login_works(self, client, notification):
+        response = client.get("/health/ready")
+
+        assert response.status_code == 200
+        assert response.json() == client.get("/health").json()
+
+    def test_readiness_is_503_when_login_failed(self, client, notification):
+        notification.speaker.status.return_value = {"xiaomi_login": "failed", "last_login_ok": None}
+
+        response = client.get("/health/ready")
+
+        assert response.status_code == 503
+        assert response.json() == {
+            "status": "degraded",
+            "xiaomi_login": "failed",
+            "last_login_ok": None,
+        }
+
+    def test_readiness_is_200_before_first_login_attempt(self, client, notification):
+        notification.speaker.status.return_value = {
+            "xiaomi_login": "unknown",
+            "last_login_ok": None,
+        }
+
+        assert client.get("/health/ready").status_code == 200
+
 
 def test_credential_store_file_holds_no_service_tokens(tmp_path):
     """Only the long-lived fields belong in the store."""
