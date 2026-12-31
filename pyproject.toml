@@ -4,7 +4,8 @@ version = "0.2.0"
 description = "Smart voice notification system for Xiaomi speakers with GitHub Actions integration, using MiService and Edge TTS"
 readme = "README.md"
 requires-python = ">=3.15"
-license = {text = "MIT"}
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 authors = [
     {name = "Palemoky", email = "palemoky@gmail.com"}
 ]
