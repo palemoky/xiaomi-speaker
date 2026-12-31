@@ -3,7 +3,7 @@
 # ==========================================
 # Stage 1: Builder (构建依赖环境)
 # ==========================================
-FROM python:3.14-slim-bookworm AS builder
+FROM python:3.15-slim-bookworm AS builder
 
 WORKDIR /app
 
@@ -41,7 +41,7 @@ EOF
 # ==========================================
 # Stage 2: Runtime (运行时环境)
 # ==========================================
-FROM python:3.14-slim-bookworm
+FROM python:3.15-slim-bookworm
 
 WORKDIR /app
 
