@@ -102,7 +102,7 @@ async def notify_service(session: ClientSession) -> str:
     try:
         async with session.post(url, headers=headers, timeout=ClientTimeout(total=30)) as r:
             status = r.status
-    except (ClientError, TimeoutError):
+    except ClientError, TimeoutError:
         return (
             f"The service did not answer at {url}. "
             "It will log in with the new credentials when it starts or at its next login."

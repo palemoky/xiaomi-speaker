@@ -18,8 +18,7 @@ def mock_settings():
         server_port=2010,
         static_server_host="192.168.1.100",
         static_server_port=1810,
-        piper_voice_zh=None,  # Use speaker's built-in TTS
-        piper_voice_en="en_US-lessac-medium",
+        tts_voice="zh-CN-XiaoxiaoNeural",
         api_secret="test_secret_key",
     )
 
@@ -50,7 +49,7 @@ def mock_tts_service():
     from src.services.tts import TTSService
 
     service = MagicMock(spec=TTSService)
-    service.generate_speech = AsyncMock(return_value=Path("/tmp/test_audio.wav"))
+    service.generate_speech = AsyncMock(return_value=Path("/tmp/test_audio.mp3"))
 
     return service
 

@@ -12,18 +12,18 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ["3.14"]
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Set up Python ${{ matrix.python-version }}
+      # The version comes from .python-version, and the job has no matrix, so the
+      # check is always named "test". The ruleset on main requires that name; a
+      # name with the version in it blocks the PR that changes the version.
+      - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version-file: .python-version
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2 # setup-uv has no moving major tag since v8
@@ -50,7 +50,7 @@ jobs:
         uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: coverage-report-${{ matrix.python-version }}
+          name: coverage-report
           path: |
             htmlcov/
             coverage.xml

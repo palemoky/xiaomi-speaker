@@ -20,7 +20,7 @@ repos:
   #    运行阶段: pre-commit
   # =======================================================
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.14.6
+    rev: v0.17.8
     hooks:
       - id: ruff
         args:
