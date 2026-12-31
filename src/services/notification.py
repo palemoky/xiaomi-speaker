@@ -7,7 +7,6 @@ from pathlib import Path
 from src.config import settings
 from src.services.speaker import SpeakerService
 from src.services.tts import TTSService
-from src.utils.language import is_chinese
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +131,11 @@ class NotificationService:
         return message
 
     async def _send_message(self, message: str) -> bool:
-        """Send a message using appropriate TTS method.
+        """Play a message on the speaker.
+
+        The message is synthesized with Edge TTS and played as audio. When no
+        Edge TTS voice is configured, or synthesis fails (Edge TTS is an online
+        service), the speaker's built-in TTS reads it instead.
 
         Args:
             message: Message to send
@@ -140,17 +143,17 @@ class NotificationService:
         Returns:
             True if message was sent successfully
         """
-        # Check if we should use speaker's built-in TTS
-        if self._should_use_speaker_tts(message):
-            logger.info("Using speaker's built-in TTS for Chinese")
+        if not settings.tts_voice:
+            logger.info("No Edge TTS voice configured; using the speaker's built-in TTS")
             return await self.speaker.play_tts(message)
-        else:
-            # Generate audio using Piper TTS
+
+        try:
             audio_file = await self.tts.generate_speech(message)
-            # Get the audio URL for playback
-            audio_url = self._get_audio_url(audio_file)
-            # Play audio on speaker
-            return await self.speaker.play_audio_url(audio_url)
+        except Exception as e:
+            logger.warning(f"Edge TTS failed ({e!r}); falling back to the speaker's built-in TTS")
+            return await self.speaker.play_tts(message)
+
+        return await self.speaker.play_audio_url(self._get_audio_url(audio_file))
 
     async def send_github_notification(
         self,
@@ -216,21 +219,6 @@ class NotificationService:
         # Construct URL using static server
         base_url = settings.get_static_server_url()
         return f"{base_url}/{filename}"
-
-    def _should_use_speaker_tts(self, text: str) -> bool:
-        """Determine if we should use speaker's built-in TTS.
-
-        Args:
-            text: Text to analyze
-
-        Returns:
-            True if should use speaker's built-in TTS, False otherwise
-        """
-        # If Piper Chinese voice is not configured, use speaker's TTS for Chinese
-        if not settings.piper_voice_zh:
-            return is_chinese(text)
-
-        return False
 
     async def send_custom_notification(self, message: str) -> bool:
         """Send a custom notification message.

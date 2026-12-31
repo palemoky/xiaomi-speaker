@@ -5,7 +5,7 @@ The Voice of Your Code. <br/>你的代码，掷地有声！
 
 # Xiaomi Speaker 智能语音播报系统
 
-通过 Docker 运行的智能语音播报系统，使用 MiService + Piper TTS 实现小米音箱播报任何自定义消息。支持 GitHub Actions 集成、API 调用等多种触发方式。
+通过 Docker 运行的智能语音播报系统，使用 MiService + Edge TTS 实现小米音箱播报任何自定义消息。支持 GitHub Actions 集成、API 调用等多种触发方式。
 
 [![Docker Hub](https://img.shields.io/docker/v/palemoky/xiaomi-speaker?label=Docker%20Hub&logo=docker)](https://hub.docker.com/r/palemoky/xiaomi-speaker)
 [![Docker Image Size](https://img.shields.io/docker/image-size/palemoky/xiaomi-speaker/latest)](https://hub.docker.com/r/palemoky/xiaomi-speaker)
@@ -17,8 +17,8 @@ The Voice of Your Code. <br/>你的代码，掷地有声！
 ## ✨ 功能特性
 
 - 🔊 **语音播报** - 通过小米音箱播报任何自定义消息
-- 🎙 **本地 TTS** - 使用 Piper TTS 生成高质量离线语音(支持中英文)
-- 🔄 **智能回退** - 中文自动使用音箱内置 TTS,无需下载模型
+- 🎙 **神经语音** - 使用 Edge TTS 生成自然的语音，一个音色读中英混排，无需下载模型
+- 🔄 **智能回退** - Edge TTS 不可用时自动使用音箱内置 TTS
 - 🔑 **登录持久化** - 自动保存小米账号 token，避免频繁登录，提升稳定性
 - 🎯 **GitHub 集成** - 接收 GitHub webhook 事件(workflow_run, workflow_job, check_run)
 - 📲 **HTTP API** - 通过 RESTful API 发送自定义通知
@@ -34,7 +34,7 @@ The Voice of Your Code. <br/>你的代码，掷地有声！
 graph TD
     A[External Trigger] -->|Webhook/API| B[Tailscale Funnel / Cloudflare Tunnel]
     B -->|HTTPS| C[FastAPI Server :2010]
-    C -->|Generate| D[Piper TTS]
+    C -->|Generate| D[Edge TTS]
     D -->|Save| E[Audio Cache]
     C -->|Control| F[MiService]
     E -->|HTTP :1810| G[Static Server]
@@ -256,7 +256,7 @@ docker compose up -d speaker
 
 - [Xiaomi Speaker Action](https://github.com/palemoky/xiaomi-speaker-action) - GitHub Action 集成
 - [MiService](https://github.com/yihong0618/MiService) - 小米云服务接口
-- [Piper TTS](https://github.com/rhasspy/piper) - 快速本地神经网络 TTS
+- [edge-tts](https://github.com/rany2/edge-tts) - 微软 Edge 在线神经语音的 Python 客户端
 
 ---
 

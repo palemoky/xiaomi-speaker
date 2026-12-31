@@ -59,55 +59,57 @@ class TestNotificationService:
         mock_speaker_service.close.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_send_message_with_speaker_tts(self, notification_service, mock_speaker_service):
-        """Test _send_message uses speaker TTS for Chinese when Piper not configured."""
+    async def test_send_message_with_edge_tts(
+        self, notification_service, mock_speaker_service, mock_tts_service
+    ):
+        """Test _send_message plays Edge TTS audio, also for mixed Chinese and English."""
         with patch("src.services.notification.settings") as mock_settings:
-            mock_settings.piper_voice_zh = None
+            mock_settings.tts_voice = "zh-CN-XiaoxiaoNeural"
+            mock_settings.get_static_server_url = MagicMock(
+                return_value="http://192.168.1.100:1810"
+            )
+
+            message = "GitHub Actions 构建失败：仓库 user/repo，工作流 Build and Push 执行失败"
+            result = await notification_service._send_message(message)
+
+            assert result is True
+            mock_tts_service.generate_speech.assert_called_once_with(message)
+            mock_speaker_service.play_audio_url.assert_called_once_with(
+                "http://192.168.1.100:1810/test_audio.mp3"
+            )
+            mock_speaker_service.play_tts.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_send_message_falls_back_to_speaker_tts(
+        self, notification_service, mock_speaker_service, mock_tts_service
+    ):
+        """Test _send_message uses the speaker's TTS when Edge TTS fails."""
+        mock_tts_service.generate_speech.side_effect = TimeoutError()
+
+        with patch("src.services.notification.settings") as mock_settings:
+            mock_settings.tts_voice = "zh-CN-XiaoxiaoNeural"
 
             message = "这是中文测试"
             result = await notification_service._send_message(message)
 
             assert result is True
             mock_speaker_service.play_tts.assert_called_once_with(message)
+            mock_speaker_service.play_audio_url.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_send_message_with_piper_tts(
+    async def test_send_message_without_voice_uses_speaker_tts(
         self, notification_service, mock_speaker_service, mock_tts_service
     ):
-        """Test _send_message uses Piper TTS when configured."""
+        """Test _send_message uses the speaker's TTS when no Edge TTS voice is set."""
         with patch("src.services.notification.settings") as mock_settings:
-            mock_settings.piper_voice_zh = "zh_CN-huayan-medium"
-            mock_settings.get_static_server_url = MagicMock(
-                return_value="http://192.168.1.100:1810"
-            )
+            mock_settings.tts_voice = ""
 
-            message = "这是中文测试"
+            message = "This is English"
             result = await notification_service._send_message(message)
 
             assert result is True
-            mock_tts_service.generate_speech.assert_called_once()
-            mock_speaker_service.play_audio_url.assert_called_once()
-
-    def test_should_use_speaker_tts_chinese_no_piper(self, notification_service):
-        """Test should use speaker TTS for Chinese when Piper not configured."""
-        with patch("src.services.notification.settings") as mock_settings:
-            mock_settings.piper_voice_zh = None
-
-            assert notification_service._should_use_speaker_tts("这是中文") is True
-
-    def test_should_use_speaker_tts_english_no_piper(self, notification_service):
-        """Test should not use speaker TTS for English even when Piper not configured."""
-        with patch("src.services.notification.settings") as mock_settings:
-            mock_settings.piper_voice_zh = None
-
-            assert notification_service._should_use_speaker_tts("This is English") is False
-
-    def test_should_use_speaker_tts_with_piper_configured(self, notification_service):
-        """Test should not use speaker TTS when Piper is configured."""
-        with patch("src.services.notification.settings") as mock_settings:
-            mock_settings.piper_voice_zh = "zh_CN-huayan-medium"
-
-            assert notification_service._should_use_speaker_tts("这是中文") is False
+            mock_speaker_service.play_tts.assert_called_once_with(message)
+            mock_tts_service.generate_speech.assert_not_called()
 
     def test_format_notification(self, notification_service):
         """Test notification message formatting."""
@@ -129,7 +131,7 @@ class TestNotificationService:
                 return_value="http://192.168.1.100:1810"
             )
 
-            audio_file = Path("/app/audio_cache/test.wav")
+            audio_file = Path("/app/audio_cache/test.mp3")
             url = notification_service._get_audio_url(audio_file)
 
-            assert url == "http://192.168.1.100:1810/test.wav"
+            assert url == "http://192.168.1.100:1810/test.mp3"

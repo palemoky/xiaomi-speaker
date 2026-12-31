@@ -1,14 +1,14 @@
 [project]
 name = "xiaomi-speaker"
 version = "0.2.0"
-description = "Smart voice notification system for Xiaomi speakers with GitHub Actions integration, using MiService and Piper TTS"
+description = "Smart voice notification system for Xiaomi speakers with GitHub Actions integration, using MiService and Edge TTS"
 readme = "README.md"
 requires-python = ">=3.14"
 license = {text = "MIT"}
 authors = [
     {name = "Palemoky", email = "palemoky@gmail.com"}
 ]
-keywords = ["xiaomi", "speaker", "notification", "tts", "miservice", "piper", "voice", "automation", "github-actions"]
+keywords = ["xiaomi", "speaker", "notification", "tts", "miservice", "edge-tts", "voice", "automation", "github-actions"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -19,13 +19,13 @@ classifiers = [
 dependencies = [
     "fastapi>=0.123.0",
     "uvicorn>=0.38.0",
-    "piper-tts>=1.2.0",
     "miservice-fork>=2.9.3",
     "pydantic>=2.12.0",
     "pydantic-settings>=2.12.0",
     "python-dotenv>=1.2.0",
     "httpx>=0.28.0",
     "qrcode>=8.3.1",
+    "edge-tts>=7.4.3",
 ]
 
 [project.urls]
@@ -89,10 +89,6 @@ check_untyped_defs = true
 
 [[tool.mypy.overrides]]
 module = "miservice.*"
-ignore_missing_imports = true
-
-[[tool.mypy.overrides]]
-module = "piper.*"
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

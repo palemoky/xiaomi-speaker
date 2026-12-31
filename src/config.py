@@ -45,22 +45,18 @@ class Settings(BaseSettings):
     static_server_host: str = Field(default="0.0.0.0", description="Static file server host")
     static_server_port: int = Field(default=1810, description="Static file server port")
 
-    # Piper TTS Configuration
-    piper_voice_zh: str | None = Field(
-        default=None,
-        description="Piper voice model for Chinese (if not set, use speaker's built-in TTS)",
+    # Edge TTS Configuration
+    tts_voice: str = Field(
+        default="zh-CN-XiaoxiaoNeural",
+        description="Edge TTS voice (empty = always use the speaker's built-in TTS)",
     )
-    piper_voice_en: str = Field(
-        default="en_US-lessac-medium",
-        description="Piper voice model for English",
+    tts_rate: str = Field(default="+0%", description="Speech rate adjustment, e.g. +20% or -10%")
+    tts_volume: str = Field(
+        default="+0%", description="Speech volume adjustment, e.g. +20% or -10%"
     )
-    piper_speaker: int = Field(
-        default=0,
-        description="Speaker ID for multi-speaker models",
-    )
-    piper_length_scale: float = Field(
-        default=1.0,
-        description="Speech speed (1.0 = normal, <1.0 = faster, >1.0 = slower)",
+    tts_timeout: float = Field(
+        default=15.0,
+        description="Seconds to wait for Edge TTS before falling back to the speaker's built-in TTS",
     )
 
     # Notification Templates
