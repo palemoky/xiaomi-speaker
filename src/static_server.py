@@ -1,10 +1,13 @@
 """Simple HTTP server for serving static audio files."""
 
 import logging
+from http import HTTPStatus
 from http.server import HTTPServer, SimpleHTTPRequestHandler
+from pathlib import Path
 from threading import Thread
 
 from src.config import settings
+from src.services.tts import CACHE_SUFFIXES
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +18,20 @@ class AudioFileHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         """Initialize handler with audio cache directory."""
         super().__init__(*args, directory=str(settings.audio_cache_dir), **kwargs)
+
+    def send_head(self):
+        """Serve cached audio files; answer 404 for everything else.
+
+        The speaker only ever fetches audio. Anything else that ends up in the
+        cache directory (for example the Xiaomi token, when both share a volume)
+        must not be readable by the whole network, and neither must a listing
+        of the directory.
+        """
+        path = Path(self.translate_path(self.path))
+        if path.suffix not in CACHE_SUFFIXES or not path.is_file():
+            self.send_error(HTTPStatus.NOT_FOUND, "File not found")
+            return None
+        return super().send_head()
 
     def log_message(self, format: str, *args) -> None:
         """Override to use Python logging instead of stderr."""

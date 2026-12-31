@@ -8,7 +8,8 @@ services:
     env_file: .env
     volumes:
       - speaker_data:/app/data # Persist Xiaomi account token
-      - speaker_data:/app/audio_cache
+      # 音频缓存必须用单独的卷：这个目录通过 1810 端口对局域网提供，不能和 token 放在一起
+      - speaker_audio_cache:/app/audio_cache
     logging:
       driver: "json-file"
       options:
@@ -29,3 +30,4 @@ services:
 
 volumes:
   speaker_data:
+  speaker_audio_cache:
