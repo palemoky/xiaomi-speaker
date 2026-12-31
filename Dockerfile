@@ -56,6 +56,11 @@ ENV PYTHONUNBUFFERED=1
 # 3. 复制源代码
 COPY src ./src
 
+# 镜像里的源码没有作为包安装，也没有 git 历史，版本号由构建参数传入（发布时是 git tag）。
+# 放在依赖和源码之后，版本号变化不会让前面的层缓存失效。
+ARG VERSION=unknown
+ENV APP_VERSION=${VERSION}
+
 # 4. 创建数据目录
 RUN mkdir -p /app/data /app/audio_cache
 

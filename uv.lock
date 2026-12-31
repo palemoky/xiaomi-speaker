@@ -817,7 +817,6 @@ wheels = [
 
 [[package]]
 name = "xiaomi-speaker"
-version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "edge-tts" },
