@@ -7,6 +7,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from src import __version__
 from src.api import webhook_router
 from src.api.webhooks import verify_api_key
 from src.config import settings
@@ -72,7 +73,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Xiaomi Speaker Notification Service",
         description="GitHub notification system for Xiaomi speaker using MiService and Edge TTS",
-        version="0.1.0",
+        version=__version__,
         lifespan=lifespan,
     )
 
@@ -129,7 +130,7 @@ def create_app() -> FastAPI:
         """Root endpoint with service information."""
         return {
             "service": "Xiaomi Speaker Notification Service",
-            "version": "0.1.0",
+            "version": __version__,
             "endpoints": {
                 "health": "/health",
                 "readiness": "/health/ready",

@@ -1,10 +1,11 @@
 [project]
 name = "xiaomi-speaker"
-version = "0.2.0"
+dynamic = ["version"]  # from the git tag, see [tool.hatch.version]
 description = "Smart voice notification system for Xiaomi speakers with GitHub Actions integration, using MiService and Edge TTS"
 readme = "README.md"
 requires-python = ">=3.15"
-license = {text = "MIT"}
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 authors = [
     {name = "Palemoky", email = "palemoky@gmail.com"}
 ]
@@ -44,8 +45,14 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27", "hatch-vcs"]
 build-backend = "hatchling.build"
+
+# The version is the latest vX.Y.Z git tag; commits after it get a .devN suffix.
+# The fallback is for builds with no git history, such as a source archive.
+[tool.hatch.version]
+source = "vcs"
+fallback-version = "0.0.0"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src"]
@@ -142,7 +149,7 @@ addopts = [
 [tool.commitizen]
 tag_format = "v$version"
 version_scheme = "pep440"
-version_provider = "pep621"
+version_provider = "scm"  # the version lives in git tags, not in this file
 update_changelog_on_bump = true
 major_version_zero = true
 
